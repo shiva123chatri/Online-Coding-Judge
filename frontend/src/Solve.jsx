@@ -15,20 +15,34 @@ export default function Solve({ slug, token }) {
 
   useEffect(() => { loadHistory() }, [slug])
 
-  async function submit() {
+    async function submit() {
     setBusy(true)
     const response = await fetch(`/problems/${slug}/submit`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ language, code }),
     })
-    setVerdict(response.ok
-      ? await response.json()
-      : { status: 'Submission failed', output: '' })
+
+    if (!response.ok) {
+      setVerdict({ status: 'Submission failed', output: '' })
+      setBusy(false)
+      return
+    }
+
+    // Check every second until the worker has finished
+    let result = await response.json()
+    while (result.status === 'Queued' || result.status === 'Running') {
+      setVerdict(result)
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      const check = await fetch(`/submissions/${result.id}`, { headers: auth })
+      if (!check.ok) break
+      result = await check.json()
+    }
+
+    setVerdict(result)
     await loadHistory()
     setBusy(false)
   }
-
   // Puts an old attempt back in the editor
   function load(item) {
     setLanguage(item.language || 'python')

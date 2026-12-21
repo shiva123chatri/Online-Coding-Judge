@@ -8,6 +8,7 @@ export default defineConfig({
         proxy: {
       '/auth': 'http://localhost:8080',
       '/problems': 'http://localhost:8080',
+            '/submissions': 'http://localhost:8080',
     },
   },
 })
