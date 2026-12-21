@@ -1,8 +1,10 @@
 package com.example.backend.judge;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +23,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
 @RestController
 public class SubmitController {
 
@@ -32,12 +35,16 @@ public class SubmitController {
     private final ProblemRepository problems;
     private final SubmissionRepository submissions;
     private final StringRedisTemplate redis;
+    private final int rateLimit;   // submissions allowed per user per minute
 
+    // judge.rate-limit can be changed at startup. It defaults to 5.
     public SubmitController(ProblemRepository problems, SubmissionRepository submissions,
-                            StringRedisTemplate redis) {
+                            StringRedisTemplate redis,
+                            @Value("${judge.rate-limit:5}") int rateLimit) {
         this.problems = problems;
         this.submissions = submissions;
         this.redis = redis;
+        this.rateLimit = rateLimit;
     }
 
     // Saves the code, adds it to the queue and replies at once
@@ -45,15 +52,16 @@ public class SubmitController {
     public Submission submit(@PathVariable String slug,
                              @Valid @RequestBody CodeRequest request,
                              @AuthenticationPrincipal Jwt jwt) {
-                                        // Count this user's submissions in Redis
+        // Count this user's submissions in Redis
         String key = "rate:" + jwt.getSubject();
         long count = redis.opsForValue().increment(key);
         if (count == 1) {
             redis.expire(key, Duration.ofMinutes(1));   // start a one-minute window
         }
-        if (count > 5) {
+        if (count > rateLimit) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
+
         if (problems.findBySlug(slug).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
