@@ -32,7 +32,10 @@ export default function Solve({ slug, token }) {
     })
 
     if (!response.ok) {
-      setVerdict({ status: 'Submission failed', output: '' })
+            const reason = response.status === 429
+        ? 'Too many submissions. Wait a minute.'
+        : 'Submission failed'
+      setVerdict({ status: reason, output: '' })
       setBusy(false)
       return
     }
