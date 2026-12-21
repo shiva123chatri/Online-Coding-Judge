@@ -5,55 +5,78 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-
 import org.springframework.stereotype.Component;
 
 @Component
 public class CodeRunner {
 
-    private static final int TIME_LIMIT_SECONDS = 10;     // includes container startup
     private static final int OUTPUT_LIMIT_BYTES = 65_536;
+    public static final int COMPILE_ERROR = 100;   // our own exit code
 
-    // What happened when the code ran
     public record Result(String output, int exitCode, boolean timedOut) {
     }
 
+    // How to run each language. Time limits include startup and compiling.
+    private record Language(String file, String image, String memory, int seconds, String command) {
+    }
+
+    private Language settings(String language) {
+        return switch (language) {
+            case "python" -> new Language("main.py", "python:3.13-alpine", "128m", 10,
+                    "python /code/main.py");
+            case "cpp" -> new Language("main.cpp", "gcc:14", "256m", 20,
+                    "g++ -O2 /code/main.cpp -o /tmp/main || exit 100; /tmp/main");
+            case "java" -> new Language("Main.java", "eclipse-temurin:21-jdk-alpine", "256m", 20,
+                    "javac -d /tmp /code/Main.java || exit 100; java -cp /tmp Main");
+            default -> throw new IllegalArgumentException("Unknown language");
+        };
+    }
+
+    // Kept so the earlier tests still work
     public Result runPython(String code, String input) throws Exception {
-        // Put the code and input in a temporary folder
+        return run("python", code, input);
+    }
+
+    public Result run(String language, String code, String input) throws Exception {
+        Language lang = settings(language);
+
         Path folder = Files.createTempDirectory("judge");
-        Path codeFile = Files.writeString(folder.resolve("main.py"), code);
+        Path codeFile = Files.writeString(folder.resolve(lang.file()), code);
         Path inputFile = Files.writeString(folder.resolve("input.txt"), input);
-        folder.toFile().setReadable(true, false);     // lets the container user read it
+        folder.toFile().setReadable(true, false);
         folder.toFile().setExecutable(true, false);
 
         String name = "judge-" + UUID.randomUUID();
 
         try {
-            Process process = new ProcessBuilder(
+            List<String> command = new ArrayList<>(List.of(
                     "docker", "run", "--rm", "-i", "--name", name,
-                    "--network", "none",                          // no internet
-                    "--memory", "128m", "--memory-swap", "128m",  // memory limit
+                    "--network", "none",
+                    "--memory", lang.memory(), "--memory-swap", lang.memory(),
                     "--cpus", "1",
-                    "--pids-limit", "32",                         // stops fork bombs
-                    "--read-only",                                // cannot write files
-                    "--user", "65534:65534",                      // not the admin user
+                    "--pids-limit", "64",
+                    "--read-only",
+                    "--tmpfs", "/tmp:exec,size=64m",   // space for compiled files
+                    "--user", "65534:65534",
                     "--cap-drop", "ALL",
                     "--security-opt", "no-new-privileges",
-                    "-v", folder.toAbsolutePath() + ":/code:ro",
-                    "python:3.13-alpine", "python", "/code/main.py")
+                    "-v", folder.toAbsolutePath() + ":/code:ro"));
+            command.addAll(List.of(lang.image(), "sh", "-c", lang.command()));
+
+            Process process = new ProcessBuilder(command)
                     .redirectInput(inputFile.toFile())
-                    .redirectErrorStream(true)                    // errors with output
+                    .redirectErrorStream(true)
                     .start();
 
-            // Read the output while the program runs
             CompletableFuture<String> output = CompletableFuture.supplyAsync(() -> read(process));
 
-            boolean finished = process.waitFor(TIME_LIMIT_SECONDS, TimeUnit.SECONDS);
+            boolean finished = process.waitFor(lang.seconds(), TimeUnit.SECONDS);
             if (!finished) {
-                // Remove the container itself, not only the docker command
                 new ProcessBuilder("docker", "rm", "-f", name).start().waitFor();
                 process.destroyForcibly();
             }
@@ -67,7 +90,6 @@ public class CodeRunner {
         }
     }
 
-    // Keeps the first 64 KB and throws away the rest
     private String read(Process process) {
         try (var stream = process.getInputStream()) {
             String text = new String(stream.readNBytes(OUTPUT_LIMIT_BYTES));
