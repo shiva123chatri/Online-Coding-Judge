@@ -1,24 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
-// Code box and Submit button for one problem
 export default function Solve({ slug, token }) {
   const [code, setCode] = useState('')
   const [verdict, setVerdict] = useState(null)
+  const [history, setHistory] = useState([])
   const [busy, setBusy] = useState(false)
+  const auth = { Authorization: `Bearer ${token}` }
+
+  // Fetches past attempts
+  async function loadHistory() {
+    const response = await fetch(`/problems/${slug}/submissions`, { headers: auth })
+    if (response.ok) setHistory(await response.json())
+  }
+
+  useEffect(() => { loadHistory() }, [slug])
 
   async function submit() {
     setBusy(true)
     const response = await fetch(`/problems/${slug}/submit`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify({ code }),
     })
     setVerdict(response.ok
       ? await response.json()
       : { status: 'Submission failed', output: '' })
+    await loadHistory()
     setBusy(false)
   }
 
@@ -33,6 +40,14 @@ export default function Solve({ slug, token }) {
           <pre>{verdict.output}</pre>
         </>
       )}
+
+      <h3>My submissions</h3>
+      {history.map((item) => (
+        <p key={item.id}>
+          {new Date(item.createdAt).toLocaleString()}: {item.status}{' '}
+          <button onClick={() => setCode(item.code)}>Load code</button>
+        </p>
+      ))}
     </div>
   )
 }
