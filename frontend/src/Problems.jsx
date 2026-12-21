@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Solve from './Solve.jsx'
 
 export default function Problems({ token, onLogout }) {
   const [problems, setProblems] = useState([])
@@ -23,7 +24,7 @@ export default function Problems({ token, onLogout }) {
     load()
   }, [token])
 
-  // Show one problem
+  // One problem, with the code box
   if (selected) {
     return (
       <main>
@@ -34,11 +35,12 @@ export default function Problems({ token, onLogout }) {
         <pre>{selected.sampleInput}</pre>
         <h3>Sample output</h3>
         <pre>{selected.sampleOutput}</pre>
+        <Solve slug={selected.slug} token={token} />
       </main>
     )
   }
 
-  // Show the list
+  // The list of problems
   return (
     <main>
       <h2>Problems</h2>
