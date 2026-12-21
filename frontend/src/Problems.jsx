@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react'
 import Solve from './Solve.jsx'
+import AddProblem from './AddProblem.jsx'
+
+// Reads the role from the token. The backend still does the real check.
+function getRole(token) {
+  const middle = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+  return JSON.parse(atob(middle)).role
+}
 
 export default function Problems({ token, onLogout }) {
   const [problems, setProblems] = useState([])
   const [selected, setSelected] = useState(null) // the problem being viewed
+  const [adding, setAdding] = useState(false)    // is the admin form open?
   const [error, setError] = useState('')
 
-  // Load the list once, when this screen opens
+  // Load the list, and reload it after the admin form closes
   useEffect(() => {
     async function load() {
       const response = await fetch('/problems', {
@@ -22,9 +30,13 @@ export default function Problems({ token, onLogout }) {
       }
     }
     load()
-  }, [token])
+  }, [token, adding])
 
-  // One problem, with the code box
+  if (adding) {
+    return <AddProblem token={token} onDone={() => setAdding(false)} />
+  }
+
+  // One problem, with the editor
   if (selected) {
     return (
       <main>
@@ -51,6 +63,9 @@ export default function Problems({ token, onLogout }) {
           {' '}{problem.difficulty}
         </p>
       ))}
+      {getRole(token) === 'ADMIN' && (
+        <p><button onClick={() => setAdding(true)}>Add problem</button></p>
+      )}
       <button onClick={onLogout}>Log out</button>
     </main>
   )

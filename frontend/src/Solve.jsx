@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
+import Editor from '@monaco-editor/react'
+
+// Code shown in the editor before the user types anything
+const STARTER = {
+  python: '# Write your solution here\n',
+  cpp: '#include <iostream>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n',
+  java: 'public class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n',
+}
 
 export default function Solve({ slug, token }) {
   const [language, setLanguage] = useState('python')
-  const [code, setCode] = useState('')
+  const [drafts, setDrafts] = useState(STARTER) // one draft per language
   const [verdict, setVerdict] = useState(null)
   const [history, setHistory] = useState([])
   const [busy, setBusy] = useState(false)
@@ -15,12 +23,12 @@ export default function Solve({ slug, token }) {
 
   useEffect(() => { loadHistory() }, [slug])
 
-    async function submit() {
+  async function submit() {
     setBusy(true)
     const response = await fetch(`/problems/${slug}/submit`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ language, code }),
+      body: JSON.stringify({ language, code: drafts[language] }),
     })
 
     if (!response.ok) {
@@ -43,10 +51,12 @@ export default function Solve({ slug, token }) {
     await loadHistory()
     setBusy(false)
   }
+
   // Puts an old attempt back in the editor
   function load(item) {
-    setLanguage(item.language || 'python')
-    setCode(item.code)
+    const itemLanguage = item.language || 'python'
+    setLanguage(itemLanguage)
+    setDrafts({ ...drafts, [itemLanguage]: item.code })
   }
 
   return (
@@ -56,14 +66,27 @@ export default function Solve({ slug, token }) {
         <select value={language} onChange={(e) => setLanguage(e.target.value)}>
           <option value="python">Python</option>
           <option value="cpp">C++</option>
-          <option value="java">Java (class must be Main)</option>
+          <option value="java">Java</option>
         </select>
       </p>
-      <textarea rows="10" cols="60" value={code} onChange={(e) => setCode(e.target.value)} />
+
+      <div style={{ textAlign: 'left' }}>
+        <Editor
+          height="350px"
+          theme="vs-dark"
+          language={language}
+          value={drafts[language]}
+          onChange={(value) => setDrafts({ ...drafts, [language]: value ?? '' })}
+          options={{ minimap: { enabled: false }, fontSize: 14 }}
+        />
+      </div>
+
       <p><button onClick={submit} disabled={busy}>{busy ? 'Running...' : 'Submit'}</button></p>
       {verdict && (
         <>
-          <h3>{verdict.status}</h3>
+          <h3 style={{ color: verdict.status === 'Accepted' ? '#22c55e' : '#f87171' }}>
+            {verdict.status}
+          </h3>
           <pre>{verdict.output}</pre>
         </>
       )}
