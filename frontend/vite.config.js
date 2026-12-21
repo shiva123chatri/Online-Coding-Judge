@@ -5,6 +5,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     // Forward requests starting with /auth to Spring Boot
-    proxy: { '/auth': 'http://localhost:8080' },
+        proxy: {
+      '/auth': 'http://localhost:8080',
+      '/problems': 'http://localhost:8080',
+    },
   },
 })

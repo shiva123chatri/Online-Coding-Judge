@@ -1,5 +1,5 @@
 import { useState } from 'react'
-
+import Problems from './Problems.jsx'
 // Sends data to the backend as JSON
 function postJson(url, data) {
   return fetch(url, {
@@ -46,13 +46,8 @@ export default function App() {
     setToken(null)
   }
 
-  if (token) {
-    return (
-      <main>
-        <h2>You are logged in</h2>
-        <button onClick={logout}>Log out</button>
-      </main>
-    )
+    if (token) {
+    return <Problems token={token} onLogout={logout} />
   }
 
   return (
