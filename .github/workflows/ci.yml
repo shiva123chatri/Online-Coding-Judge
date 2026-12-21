@@ -14,7 +14,8 @@ jobs:
           java-version: 21
           cache: maven
       - run: docker pull python:3.13-alpine
-      - run: sh mvnw test -Dtest=CodeRunnerTest
+           # Use the runner's own Maven, so nothing extra to download
+      - run: mvn -B test -Dtest=CodeRunnerTest
         working-directory: backend
 
   # Checks that the React app builds
