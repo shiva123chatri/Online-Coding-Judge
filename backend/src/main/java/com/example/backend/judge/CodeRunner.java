@@ -1,8 +1,7 @@
 package com.example.backend.judge;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -10,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+
 import org.springframework.stereotype.Component;
 
 @Component
@@ -90,13 +90,26 @@ public class CodeRunner {
         }
     }
 
+     // Reads the output, keeping only the first 64 KB.
+    // If the process is killed (a timeout), the stream closes, and we keep what we have.
     private String read(Process process) {
+        var buffer = new ByteArrayOutputStream();
+
         try (var stream = process.getInputStream()) {
-            String text = new String(stream.readNBytes(OUTPUT_LIMIT_BYTES));
-            stream.transferTo(OutputStream.nullOutputStream());
-            return text;
+            byte[] chunk = new byte[8192];
+            int count;
+
+            // Keep reading even after the limit, so the program is never blocked
+            while ((count = stream.read(chunk)) != -1) {
+                int room = OUTPUT_LIMIT_BYTES - buffer.size();
+                if (room > 0) {
+                    buffer.write(chunk, 0, Math.min(count, room));
+                }
+            }
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // The stream was closed because the process was stopped: use what we read
         }
+
+        return buffer.toString();
     }
 }
