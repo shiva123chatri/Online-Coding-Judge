@@ -10,63 +10,105 @@ function getRole(token) {
 
 export default function Problems({ token, onLogout }) {
   const [problems, setProblems] = useState([])
-  const [selected, setSelected] = useState(null) // the problem being viewed
+  const [solved, setSolved] = useState([])       // slugs the user has solved
+  const [selected, setSelected] = useState(null) // the open problem
   const [adding, setAdding] = useState(false)    // is the admin form open?
+  const [search, setSearch] = useState('')
+  const [level, setLevel] = useState('All')
   const [error, setError] = useState('')
 
-  // Load the list, and reload it after the admin form closes
+  // Reloads whenever the user returns to the list
   useEffect(() => {
     async function load() {
-      const response = await fetch('/problems', {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const auth = { headers: { Authorization: `Bearer ${token}` } }
+      const response = await fetch('/problems', auth)
 
-      if (response.status === 401) {
-        onLogout() // the token has expired
-      } else if (response.ok) {
-        setProblems(await response.json())
-      } else {
-        setError('Could not load problems.')
-      }
+      if (response.status === 401) return onLogout()
+      if (!response.ok) return setError('Could not load problems. Refresh to try again.')
+
+      const list = await response.json()
+      setProblems(list)
+
+      // A problem is solved if any attempt at it was accepted
+      const results = await Promise.all(list.map(async (p) => {
+        const res = await fetch(`/problems/${p.slug}/submissions`, auth)
+        const attempts = res.ok ? await res.json() : []
+        return attempts.some((a) => a.status === 'Accepted') ? p.slug : null
+      }))
+      setSolved(results.filter(Boolean))
     }
     load()
-  }, [token, adding])
+  }, [token, adding, selected])
 
   if (adding) {
     return <AddProblem token={token} onDone={() => setAdding(false)} />
   }
 
-  // One problem, with the editor
   if (selected) {
     return (
-      <main>
-        <button onClick={() => setSelected(null)}>Back</button>
-        <h2>{selected.title} ({selected.difficulty})</h2>
-        <p>{selected.statement}</p>
-        <h3>Sample input</h3>
-        <pre>{selected.sampleInput}</pre>
-        <h3>Sample output</h3>
-        <pre>{selected.sampleOutput}</pre>
-        <Solve slug={selected.slug} token={token} />
+      <main className="solve">
+        <button onClick={() => setSelected(null)}>Back to problems</button>
+        <div className="split">
+          <section>
+            <h2>{selected.title}</h2>
+            <span className={selected.difficulty}>{selected.difficulty}</span>
+            <p>{selected.statement}</p>
+            <h3>Sample input</h3>
+            <pre>{selected.sampleInput}</pre>
+            <h3>Sample output</h3>
+            <pre>{selected.sampleOutput}</pre>
+          </section>
+          <section>
+            {/* key gives each problem a fresh editor */}
+            <Solve key={selected.slug} slug={selected.slug} token={token} />
+          </section>
+        </div>
       </main>
     )
   }
 
-  // The list of problems
+  const visible = problems.filter((p) =>
+    (level === 'All' || p.difficulty === level) &&
+    p.title.toLowerCase().includes(search.toLowerCase()))
+  const done = problems.filter((p) => solved.includes(p.slug)).length
+  const percent = problems.length ? (done / problems.length) * 100 : 0
+
   return (
     <main>
-      <h2>Problems</h2>
+      <div className="bar">
+        <h2>Problem sheet</h2>
+        <div>
+          {getRole(token) === 'ADMIN' && <button onClick={() => setAdding(true)}>Add problem</button>}{' '}
+          <button onClick={onLogout}>Log out</button>
+        </div>
+      </div>
+
+      <p>{done} of {problems.length} solved</p>
+      <div className="progress"><div style={{ width: `${percent}%` }} /></div>
+
+      <div className="filters">
+        <input placeholder="Search problems" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={level} onChange={(e) => setLevel(e.target.value)}>
+          {['All', 'Easy', 'Medium', 'Hard'].map((l) => <option key={l}>{l}</option>)}
+        </select>
+      </div>
+
       <p>{error}</p>
-      {problems.map((problem) => (
-        <p key={problem.id}>
-          <button onClick={() => setSelected(problem)}>{problem.title}</button>
-          {' '}{problem.difficulty}
-        </p>
-      ))}
-      {getRole(token) === 'ADMIN' && (
-        <p><button onClick={() => setAdding(true)}>Add problem</button></p>
-      )}
-      <button onClick={onLogout}>Log out</button>
+      <table>
+        <thead>
+          <tr><th>Status</th><th>Problem</th><th>Difficulty</th></tr>
+        </thead>
+        <tbody>
+          {visible.map((p) => (
+            <tr key={p.id}>
+              <td className="Easy">{solved.includes(p.slug) ? '✓ Solved' : ''}</td>
+              <td><button className="title" onClick={() => setSelected(p)}>{p.title}</button></td>
+              <td className={p.difficulty}>{p.difficulty}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {visible.length === 0 && <p>No problems match. Change the search or difficulty.</p>}
     </main>
   )
 }
